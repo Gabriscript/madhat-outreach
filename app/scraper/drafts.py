@@ -29,32 +29,16 @@ SCOPES = [
 # (2, 4, 8... seconds, randomized) and retries, up to this many times
 RETRIES = 8
 SCAN_LIMIT = 3000  # first-use import: newest drafts and sent mails checked, ~40 outreach mails a day fit easily
-# Subjects of the outreach sent before this app, found in Sent: they count as that campaign when importing
-OLD_SUBJECTS = {"Un restyling per il sito": "sito", "Il vostro sito": "sito", "Proposta sito web": "sito"}
+# Subjects of outreach sent before this app, or of the retired WhatsApp reminder offer, found in Sent:
+# they count as already contacted when importing
+OLD_SUBJECTS = {"Un restyling per il sito": "sito", "Il vostro sito": "sito", "Proposta sito web": "sito",
+                "Promemoria WhatsApp per gli appuntamenti di ": "promemoria"}
 INBOX_SCAN = 2000
 BOUNCE_LABEL = "Rimbalzi"  # Gmail label a filter may move mailer-daemon bounces into
 INTERACTIVE = True  # False in the scheduled runs (automatico.py): no browser login possible  # newest inbox messages checked for replies at every run (list only, cheap)
 
-TEMPLATES = {
-    "promemoria": (
-        "Promemoria WhatsApp per gli appuntamenti di {name}",
-        """Buongiorno,
-
-quanti appuntamenti saltano ogni mese perché il cliente si è semplicemente dimenticato? E quanto tempo perdete a ricordarlo a mano?
-
-Sono Gabriele di MadHat Works. La mattina dell'appuntamento il vostro cliente riceve su WhatsApp un messaggio automatico con tre pulsanti: Confermo, Cancello, Arrivo tardi. Se disdice o avvisa che è in ritardo, vi arriva subito una mail e potete usare meglio quel tempo. Voi non dovete fare nulla.
-
-Costa 39€/mese + IVA, e i primi due mesi sono a 29€.
-Se preferite l'email a WhatsApp: 19€/mese + IVA, primi due mesi a 9,90€.
-
-Rispondete "esempio" e vi mando il messaggio esatto che riceverebbero i vostri clienti, con il nome della vostra attività.
-
-Gabriele — MadHat Works
-www.madhatworks.com""",
-    ),
-    "sito": (
-        "Un nuovo look per il sito di {name}",
-        """Buongiorno,
+SUBJECT = "Un nuovo look per il sito di {name}"
+BODY = """Buongiorno,
 
 sono Gabriele di MadHat Works. Rinnovo i siti web delle piccole attività locali: li rendo moderni, veloci e comodi da usare anche da cellulare, con hosting e manutenzione inclusi a partire da 29€/mese + IVA.
 
@@ -66,9 +50,8 @@ Vi va di vederla?
 
 A presto,
 Gabriele — MadHat Works
-www.madhatworks.com""",
-    ),
-}
+www.madhatworks.com"""
+
 
 def load_leads(path):
     """[(email, business name)] from a scraper output (xlsx/csv/json) or an Outscraper csv.
@@ -112,9 +95,9 @@ def gmail_service():
 
 def import_gmail(service, db):
     """Once, on first use: everyone already emailed from this Gmail (drafts and sent mail) goes in the archive,
-    with date and thread. Our two subjects count as that campaign; any other mail as "altro", which is never
-    cold-pitched: clients, friends and older outreach with other subjects. Only To and Subject are read."""
-    prefixes = {subject.split("{name}")[0]: kind for kind, (subject, _) in TEMPLATES.items()} | OLD_SUBJECTS
+    with date and thread. Our pitch subjects count as such; any other mail as "altro": clients, friends and
+    older outreach with other subjects. Nobody in the archive is ever pitched. Only To and Subject are read."""
+    prefixes = {SUBJECT.split("{name}")[0]: "sito"} | OLD_SUBJECTS
     messages = service.users().messages()
     checked = 0
     # ponytail: one request per message (~10/s), a big Sent folder takes a few minutes, once;
@@ -175,17 +158,16 @@ def prepare(service, db):
     scan_replies(service, db)
 
 
-def draft(service, db, email, name, kind):
+def draft(service, db, email, name):
     """One Gmail draft, recorded in the archive at once with its thread (that's how replies are spotted)"""
-    subject, body = TEMPLATES[kind]
     message = EmailMessage()
-    message.set_content(body)
+    message.set_content(BODY)
     message["To"] = email
-    message["Subject"] = subject.format(name=name or "Spettabile Attività")
+    message["Subject"] = SUBJECT.format(name=name or "Spettabile Attività")
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
     created = service.users().drafts().create(userId="me", body={"message": {"raw": raw}}).execute(
         num_retries=RETRIES)
-    leads.record(db, email, kind, thread=created["message"]["threadId"])
+    leads.record(db, email, "sito", thread=created["message"]["threadId"])
 
 
 def waiting_drafts(service, db):
@@ -215,16 +197,16 @@ def draft_today(service, db):
         return
     Communicator.show_message(f"Preparo {len(todo)} bozze in Gmail...")
     created = 0
-    for email, name, kind in todo:
+    for email, name in todo:
         try:
-            draft(service, db, email, name, kind)
+            draft(service, db, email, name)
             created += 1
         except HttpError as e:
             Communicator.show_message(f"Bozza non creata per {email}: {e}")
     Communicator.show_message(f"Fatto: {created} bozze salvate in Gmail, controllale prima di inviarle")
 
 
-def create_drafts(kind, path):
+def create_drafts(path):
     """Drafts from a results file. Runs in a worker thread: every outcome goes through Communicator, nothing raises."""
     db = leads.connect()
     try:
@@ -234,21 +216,20 @@ def create_drafts(kind, path):
             return
         service = gmail_service()
         prepare(service, db)
-        todo = [(email, name) for email, name in rows if leads.can_pitch(db, email, kind)]
+        todo = [(email, name) for email, name in rows if leads.can_pitch(db, email)]
         if not todo:
             Communicator.show_message(
-                f"Nessuna bozza da creare: le {len(rows)} email di questo file sono già state contattate ({kind})")
+                f"Nessuna bozza da creare: le {len(rows)} email di questo file sono già state contattate")
             return
         skipped = len(rows) - len(todo)
         Communicator.show_message(
             f"Creo {len(todo)} bozze in Gmail..." + (f" ({skipped} saltate, già contattate)" if skipped else ""))
         created = 0
         for email, name in todo:
-            # in the archive too, so the other campaign can follow after SECOND_PITCH_DAYS
             db.execute("INSERT OR IGNORE INTO leads (email, domain, name, campaign, added_at) VALUES (?, ?, ?, ?, ?)",
-                       (email, leads.own_domain(email), name, kind, leads.now()))
+                       (email, leads.own_domain(email), name, "sito", leads.now()))
             try:
-                draft(service, db, email, name, kind)
+                draft(service, db, email, name)
                 created += 1
             except HttpError as e:
                 Communicator.show_message(f"Bozza non creata per {email}: {e}")

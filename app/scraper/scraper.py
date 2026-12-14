@@ -4,12 +4,25 @@ that will handle scraping process
 """
 
 from time import sleep
+import winreg
 from scraper.base import Base
 from scraper.scroller import Scroller
 import undetected_chromedriver as uc
 from settings import DRIVER_EXECUTABLE_PATH
 from scraper.communicator import Communicator
 from scraper.common import Common
+
+
+def chrome_major():
+    """Major version of the installed Chrome, None if unknown. Without it uc downloads the newest Stable driver,
+    which refuses to start while Chrome's own update hasn't reached this PC yet"""
+    # ponytail: BLBeacon holds the version Chrome last started with, so right after an update it can lag one
+    # run behind; parse "Current browser version is N" from the session error and retry if that ever bites
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Google\Chrome\BLBeacon") as key:
+            return int(winreg.QueryValueEx(key, "version")[0].split(".")[0])
+    except (OSError, ValueError):
+        return None
 
 
 class Backend(Base):
@@ -51,16 +64,17 @@ class Backend(Base):
 
         Communicator.show_message("Preparo Chrome (al primo avvio scarica il driver, può richiedere un minuto)...")
 
+        version = chrome_major()
         try:
             if DRIVER_EXECUTABLE_PATH is not None:
                 self.driver = uc.Chrome(
-                    driver_executable_path=DRIVER_EXECUTABLE_PATH, options=options)
+                    driver_executable_path=DRIVER_EXECUTABLE_PATH, options=options, version_main=version)
 
             else:
-                self.driver = uc.Chrome(options=options)
+                self.driver = uc.Chrome(options=options, version_main=version)
 
         except NameError:
-            self.driver = uc.Chrome(options=options)
+            self.driver = uc.Chrome(options=options, version_main=version)
         
         
         

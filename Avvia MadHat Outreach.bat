@@ -1,4 +1,6 @@
 @echo off
-rem Starts the app without a console window, from this folder so settings paths resolve
+rem Opens the terminal menu (madhat_outreach.py) from this folder, so the relative paths resolve
 cd /d "%~dp0"
-start "" venv\Scripts\pythonw.exe app\run.py
+venv\Scripts\python.exe madhat_outreach.py
+rem keeps the window open on a crash, so the error can be read
+if errorlevel 1 pause

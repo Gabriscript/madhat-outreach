@@ -1,5 +1,5 @@
-# Categorie per la campagna Sito web (attività dove un buon sito conta), in ordine di priorità.
-# La routine le cerca dopo aver finito quelle del Promemoria. Una per riga; # = riga ignorata.
+# Categorie cercate dalla routine (attività dove un buon sito conta), in ordine di priorità.
+# Una per riga, come la scriveresti su Google Maps; # = riga ignorata.
 ristorante
 pizzeria
 hotel
@@ -30,3 +30,25 @@ macelleria
 panificio
 lavanderia
 agenzia viaggi
+dentista
+parrucchiere
+centro estetico
+barbiere
+fisioterapista
+studio medico
+osteopata
+psicologo
+nutrizionista
+veterinario
+centro massaggi
+onicotecnica
+tatuatore
+podologo
+logopedista
+dermatologo
+oculista
+ginecologo
+personal trainer
+toelettatura cani
+scuola guida
+autofficina

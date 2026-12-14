@@ -99,13 +99,11 @@ class Frontend:
         buttons = ttk.Frame(drafts, style="Card.TFrame")
         buttons.pack(fill="x")
         self.draft_buttons = []
-        for text, kind in (("Bozze Promemoria", "promemoria"), ("Bozze Sito web", "sito")):
-            button = ttk.Button(
-                buttons, text=text, style="Secondary.TButton", cursor="hand2",
-                command=lambda kind=kind: self.startdrafts(kind),
-            )
-            button.pack(side="left", padx=(0, 8))
-            self.draft_buttons.append(button)
+        button = ttk.Button(
+            buttons, text="Bozze Sito web", style="Secondary.TButton", cursor="hand2", command=self.startdrafts,
+        )
+        button.pack(side="left", padx=(0, 8))
+        self.draft_buttons.append(button)
         ttk.Label(
             buttons, style="CardMuted.TLabel", text="Salta chi è già stato contattato",
         ).pack(side="left", padx=(8, 0))
@@ -272,7 +270,7 @@ class Frontend:
             return
         backend.mainscraping()
 
-    def startdrafts(self, kind):
+    def startdrafts(self):
         """Pick a scraped file, then build its Gmail drafts off the Tk thread"""
         path = filedialog.askopenfilename(
             initialdir=OUTPUT_PATH, filetypes=[("Risultati della ricerca", "*.xlsx *.csv *.json")])
@@ -282,7 +280,7 @@ class Frontend:
 
         def run():
             try:
-                create_drafts(kind, path)
+                create_drafts(path)
             finally:
                 self.busy(False)
 

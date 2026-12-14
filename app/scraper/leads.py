@@ -11,7 +11,7 @@ import time
 import pandas as pd
 
 from scraper.parser import EMAIL_RE
-from settings import DAILY_DRAFTS, DB_PATH, LISTS_PATH, OUTPUT_PATH, SECOND_PITCH_DAYS
+from settings import DAILY_DRAFTS, DB_PATH, LISTS_PATH, OUTPUT_PATH
 
 # ponytail: the common Italian providers only; a business on another shared provider is matched by its
 # full address instead of its domain. Extend when one slips through
@@ -21,8 +21,9 @@ FREEMAIL = {
     "tiscali.it", "virgilio.it", "email.it", "inwind.it", "fastwebnet.it", "aol.com",
 }
 
-# events.kind: "promemoria" / "sito" = that pitch drafted (or found already sent in Gmail),
-# "altro" = any other mail we sent to them (never cold-pitched), "risposta" = a reply or bounce to a pitch
+# events.kind: "promemoria" / "sito" = that pitch drafted (or found already sent in Gmail; "promemoria" is the
+# retired WhatsApp offer, kept as history), "altro" = any other mail we sent to them,
+# "risposta" = a reply or bounce to a pitch
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS searches (
     query TEXT PRIMARY KEY, started_at TEXT, done_at TEXT, attempts INTEGER DEFAULT 0, found INTEGER);
@@ -36,18 +37,14 @@ CREATE INDEX IF NOT EXISTS events_by_domain ON events(domain);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
-# Who can get which pitch, for the routine and for drafts from a file alike. Nothing may block it:
-# no email of the same kind, no other mail from us, no reply, nothing at all in the last SECOND_PITCH_DAYS.
-# A business gets its own campaign first; the other one only as a second pitch.
-# Order: second pitches due, then Promemoria, then Sito web from the most dated sites
-BLOCKED = """EXISTS (SELECT 1 FROM events e WHERE (e.email = {email} OR e.domain = {domain})
-             AND (e.kind IN ({kind}, 'altro', 'risposta') OR e.at > :cutoff))"""
+# Who can get the pitch, for the routine and for drafts from a file alike: only someone we never wrote to,
+# ever, on any subject. Matched by address and by own domain.
+# Order: the most dated sites first
+BLOCKED = "EXISTS (SELECT 1 FROM events e WHERE e.email = {email} OR e.domain = {domain})"
 PICK = f"""
-SELECT l.email, l.name, k.kind FROM leads l JOIN (SELECT 'promemoria' AS kind UNION ALL SELECT 'sito') k
-WHERE NOT {BLOCKED.format(email="l.email", domain="l.domain", kind="k.kind")}
-  AND (k.kind = l.campaign OR EXISTS (SELECT 1 FROM events e WHERE (e.email = l.email OR e.domain = l.domain)
-                                      AND e.kind IN ('promemoria', 'sito')))
-ORDER BY k.kind <> l.campaign DESC, k.kind = 'sito', l.site_old DESC, l.added_at
+SELECT l.email, l.name FROM leads l
+WHERE NOT {BLOCKED.format(email="l.email", domain="l.domain")}
+ORDER BY l.site_old DESC, l.added_at
 LIMIT :limit
 """
 
@@ -68,10 +65,6 @@ def today():
     return time.strftime("%Y-%m-%d")
 
 
-def cutoff():
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() - SECOND_PITCH_DAYS * 86400))
-
-
 def own_domain(email):
     """The business's own mail domain, None on shared providers (gmail.com, libero.it...)"""
     domain = email.rsplit("@", 1)[1]
@@ -82,15 +75,14 @@ def record(db, email, kind, at=None, thread=None):
     db.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?)", (email, own_domain(email), kind, at or now(), thread))
 
 
-def can_pitch(db, email, kind):
-    query = "SELECT " + BLOCKED.format(email=":email", domain=":domain", kind=":kind")
-    return not db.execute(query, {"email": email, "domain": own_domain(email), "kind": kind,
-                                  "cutoff": cutoff()}).fetchone()[0]
+def can_pitch(db, email):
+    query = "SELECT " + BLOCKED.format(email=":email", domain=":domain")
+    return not db.execute(query, {"email": email, "domain": own_domain(email)}).fetchone()[0]
 
 
 def pick(db, limit=-1):
-    """[(email, name, kind)] that can be drafted now, best first (-1 = all)"""
-    return db.execute(PICK, {"cutoff": cutoff(), "limit": limit}).fetchall()
+    """[(email, name)] that can be drafted now, best first (-1 = all)"""
+    return db.execute(PICK, {"limit": limit}).fetchall()
 
 
 def drafted_today(db):
@@ -98,9 +90,8 @@ def drafted_today(db):
                       (today(),)).fetchone()[0]
 
 
-def add_leads(db, rows, campaign, category, city):
-    """Businesses with an email from one search, each email and own domain kept once.
-    Online booking already sends reminders: those businesses start with the website pitch."""
+def add_leads(db, rows, category, city):
+    """Businesses with an email from one search, each email and own domain kept once"""
     added = 0
     for row in rows:
         match = EMAIL_RE.search(str(row.get("email") or ""))
@@ -109,7 +100,7 @@ def add_leads(db, rows, campaign, category, city):
             added += db.execute(
                 "INSERT OR IGNORE INTO leads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (email, own_domain(email), row.get("Name"), category, city, row.get("Phone"), row.get("Website"),
-                 "sito" if row.get("Prenotazione online") else campaign, row.get("Sito datato") or 0, now()),
+                 "sito", row.get("Sito datato") or 0, now()),
             ).rowcount
     return added
 
@@ -120,12 +111,10 @@ def read_list(name):
 
 
 def queue():
-    """[(query, campaign, category, city)] in order: Promemoria categories city by city (largest first),
-    then the Sito web ones. Rebuilt from liste/ every time, so editing the lists just works."""
-    cities = read_list("citta.txt")
-    categories = {campaign: read_list(f"{campaign}.txt") for campaign in ("promemoria", "sito")}
-    return [(f"{category} {city}", campaign, category, city)
-            for campaign in categories for city in cities for category in categories[campaign]]
+    """[(query, category, city)] in order, city by city. Rebuilt from liste/ every time,
+    so editing the lists just works."""
+    return [(f"{category} {city}", category, city)
+            for city in read_list("citta.txt") for category in read_list("sito.txt")]
 
 
 def next_search(db):

@@ -53,12 +53,12 @@ def refill(db):
             Communicator.show_message("Coda finita: aggiungi città o categorie nella cartella liste")
             return
 
-        query, campaign, category, city = search
+        query, category, city = search
         leads.start_search(db, query)
         Communicator.show_message(f"Ricerca dalla coda: {query}")
         backend = Backend(query, Communicator.get_output_format(), healdessmode=1)
         completed = backend.mainscraping()
-        added = leads.add_leads(db, backend.scroller.parser.finalData, campaign, category, city)
+        added = leads.add_leads(db, backend.scroller.parser.finalData, category, city)
         leads.finish_search(db, query, added, completed)
         Communicator.show_message(f"{added} nuovi contatti in archivio da «{query}»")
         if Common.blocked.is_set():

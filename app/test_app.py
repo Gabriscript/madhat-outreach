@@ -10,6 +10,7 @@ from scraper import drafts, leads
 from scraper.communicator import Communicator
 from scraper.drafts import load_leads
 from scraper.parser import Parser, contact_links, domain_accepts_mail, extract_emails, site_signals
+from scraper.scraper import chrome_major
 
 Communicator.set_frontend_object(SimpleNamespace(messageshowing=print))
 
@@ -69,6 +70,10 @@ def test_domain_accepts_mail():  # needs network (real DNS)
     assert not domain_accepts_mail("dominio-inesistente-gms-test-8471.it")
 
 
+def test_chrome_major():  # needs Chrome installed: uc must fetch the driver for this version, not the newest Stable
+    assert (chrome_major() or 0) > 100
+
+
 def test_load_leads():
     with tempfile.TemporaryDirectory() as folder:
         scraper_csv = os.path.join(folder, "scraper.csv")
@@ -85,25 +90,24 @@ def test_load_leads():
 def test_queue():
     with tempfile.TemporaryDirectory() as folder:
         leads.DB_PATH, leads.LISTS_PATH = os.path.join(folder, "test.db"), folder + os.sep
-        for name, lines in (("citta.txt", "# capoluoghi\nRoma\nMilano"), ("promemoria.txt", "dentista\nbarbiere"),
-                            ("sito.txt", "ristorante")):
+        for name, lines in (("citta.txt", "# capoluoghi\nRoma\nMilano"), ("sito.txt", "ristorante\ndentista")):
             with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
                 f.write(lines + "\n")
         assert [search[0] for search in leads.queue()] == [
-            "dentista Roma", "barbiere Roma", "dentista Milano", "barbiere Milano", "ristorante Roma", "ristorante Milano"]
-        assert leads.queue()[-1] == ("ristorante Milano", "sito", "ristorante", "Milano")
+            "ristorante Roma", "dentista Roma", "ristorante Milano", "dentista Milano"]
+        assert leads.queue()[-1] == ("dentista Milano", "dentista", "Milano")
 
         db = leads.connect()
-        assert leads.next_search(db)[0] == "dentista Roma"
-        leads.start_search(db, "dentista Roma")
-        assert leads.next_search(db)[0] == "barbiere Roma"  # never twice the same day, even if unfinished
-        leads.finish_search(db, "dentista Roma", 12, completed=True)
+        assert leads.next_search(db)[0] == "ristorante Roma"
+        leads.start_search(db, "ristorante Roma")
+        assert leads.next_search(db)[0] == "dentista Roma"  # never twice the same day, even if unfinished
+        leads.finish_search(db, "ristorante Roma", 12, completed=True)
         assert leads.searches_today(db) == 1
 
         for _ in range(3):  # a search that never finishes is dropped after 3 days
-            leads.start_search(db, "barbiere Roma")
+            leads.start_search(db, "dentista Roma")
         db.execute("UPDATE searches SET started_at = '2020-01-01 09:00'")
-        assert leads.next_search(db)[0] == "dentista Milano"
+        assert leads.next_search(db)[0] == "ristorante Milano"
         db.close()
 
 
@@ -114,30 +118,29 @@ def test_pick_rules():
         rows = [
             {"Name": "Fresco", "email": "info@fresco.it"},
             {"Name": "Fresco bis", "email": "segreteria@fresco.it"},  # same own domain: one business
-            {"Name": "Prenota", "email": "info@prenota.it", "Prenotazione online": True},  # booking: website first
+            {"Name": "Prenota", "email": "info@prenota.it"},
             {"Name": "Gmail 1", "email": "uno@gmail.com"}, {"Name": "Gmail 2", "email": "due@gmail.com"},
             {"Name": "Vecchio", "email": "info@vecchio.it"}, {"Name": "Recente", "email": "info@recente.it"},
             {"Name": "Risposto", "email": "info@risposto.it"}, {"Name": "Cliente", "email": "info@cliente.it"},
             {"Name": "Senza email", "email": None},
         ]
-        assert leads.add_leads(db, rows, "promemoria", "dentista", "Roma") == 8
+        assert leads.add_leads(db, rows, "dentista", "Roma") == 8
         db.execute("UPDATE leads SET site_old = 3 WHERE email = 'info@prenota.it'")
-        leads.record(db, "info@vecchio.it", "promemoria", days_ago(150))  # due for the website pitch
-        leads.record(db, "info@recente.it", "promemoria", days_ago(30))  # too soon for a second pitch
-        leads.record(db, "info@risposto.it", "promemoria", days_ago(200))
-        leads.record(db, "info@risposto.it", "risposta", days_ago(190))  # replied: nothing more, ever
+        leads.record(db, "info@vecchio.it", "promemoria", days_ago(900))  # any mail of ours blocks, however old
+        leads.record(db, "info@recente.it", "sito", days_ago(30))
+        leads.record(db, "info@risposto.it", "sito", days_ago(200))
+        leads.record(db, "info@risposto.it", "risposta", days_ago(190))
         leads.record(db, "altro@cliente.it", "altro", days_ago(400))  # we wrote to their domain before
 
         assert leads.pick(db) == [
-            ("info@vecchio.it", "Vecchio", "sito"),  # second pitches first
-            ("info@fresco.it", "Fresco", "promemoria"),
-            ("uno@gmail.com", "Gmail 1", "promemoria"),  # shared provider: by address, not by domain
-            ("due@gmail.com", "Gmail 2", "promemoria"),
-            ("info@prenota.it", "Prenota", "sito"),
+            ("info@prenota.it", "Prenota"),  # most dated site first
+            ("info@fresco.it", "Fresco"),
+            ("uno@gmail.com", "Gmail 1"),  # shared provider: by address, not by domain
+            ("due@gmail.com", "Gmail 2"),
         ]
         assert leads.pick(db, 2) == leads.pick(db)[:2]
-        assert not leads.can_pitch(db, "info@recente.it", "sito")
-        assert leads.can_pitch(db, "info@vecchio.it", "sito")
+        assert not leads.can_pitch(db, "info@vecchio.it")
+        assert leads.can_pitch(db, "info@fresco.it")
         db.close()
 
 
@@ -208,28 +211,28 @@ def test_drafts_never_duplicated():
         with open(leads_csv, "w", encoding="utf-8") as f:
             f.write("Name,email\nStudio A,a@studioa.it\nStudio B,b@studiob.it\nAmici,d@amici.it\n")
 
-        drafts.create_drafts("promemoria", leads_csv)  # A has a draft, B was emailed, D is personal: nothing
+        drafts.create_drafts(leads_csv)  # A has a draft, B was emailed, D is personal: nothing, at any age
         assert len(gmail.created) == 0
-
-        drafts.create_drafts("sito", leads_csv)  # only B: its Promemoria is 150 days old, A's just 5
-        drafts.create_drafts("sito", leads_csv)  # second click on the same file
-        assert len(gmail.created) == 1
         assert gmail.listed["DRAFT"] == gmail.listed["SENT"] == 1  # Gmail history imported once
 
-        gmail.existing["INBOX"] = [{"thread": "new-1"}]  # B answers the website pitch
         with open(leads_csv, "a", encoding="utf-8") as f:
             f.write("Studio B segreteria,segreteria@studiob.it\nNuovo,e@nuovo.it\n")
-        drafts.create_drafts("promemoria", leads_csv)  # same domain as B: skipped; only E
-        assert len(gmail.created) == 2
+        drafts.create_drafts(leads_csv)  # same domain as B: skipped; only E
+        drafts.create_drafts(leads_csv)  # second click on the same file
+        assert len(gmail.created) == 1
+
+        gmail.existing["INBOX"] = [{"thread": "new-1"}]  # E answers the pitch
+        drafts.create_drafts(leads_csv)
+        assert len(gmail.created) == 1
 
         db = leads.connect()
         history = dict(db.execute("SELECT email, group_concat(kind) FROM events GROUP BY email"))
         db.close()
         assert history == {
             "a@studioa.it": "promemoria",
-            "b@studiob.it": "promemoria,sito,risposta",
+            "b@studiob.it": "promemoria",
             "d@amici.it": "altro",
-            "e@nuovo.it": "promemoria",
+            "e@nuovo.it": "sito,risposta",
         }
 
 
@@ -257,6 +260,7 @@ if __name__ == "__main__":
     test_contact_links()
     test_find_mail_never_raises()
     test_domain_accepts_mail()
+    test_chrome_major()
     test_load_leads()
     test_queue()
     test_pick_rules()

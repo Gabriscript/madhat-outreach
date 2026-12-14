@@ -33,13 +33,11 @@ liste/ (cities x categories)          output/outreach.db (SQLite)
 - **Email extraction.** Homepage, then up to 3 contact pages; handles `mailto:`, HTML entities and
   Cloudflare-obfuscated addresses; drops asset names, placeholders, error-tracker DSNs and PEC
   (certified) mailboxes; checks the domain has an MX record.
-- **Lead scoring from the same page.** Businesses already on a booking platform (MioDottore, Treatwell,
-  Fresha...) skip the reminder offer; websites without HTTPS, a mobile viewport or a recent copyright
+- **Lead scoring from the same page.** Websites without HTTPS, a mobile viewport or a recent copyright
   year get the redesign offer first.
-- **One rule for who gets what.** Never the same offer twice, never anyone already emailed for another
-  reason, a 120-day gap between the two offers, nothing ever again after a reply. One business per
-  email domain (shared providers like gmail.com are matched by address). The rule lives in one SQL query
-  used by every path.
+- **One rule for who gets mailed.** Anyone we ever wrote to, on any subject, is never mailed again,
+  and neither is anyone who replied. One business per email domain (shared providers like gmail.com are
+  matched by address). The rule lives in one SQL query used by every path.
 - **Replies and bounces without reading mail.** Each draft's Gmail thread ID is stored; any inbox
   message in one of those threads marks the business as replied. Only the `gmail.metadata` scope is
   used, never message bodies.
@@ -59,10 +57,10 @@ routine on demand and also offers single searches and drafts from a results file
 
 ## Setup (Windows)
 
-Needs Python 3.11 and Google Chrome. From the project folder:
+Needs Python 3.15 and Google Chrome. From the project folder:
 
 ```
-python -m venv venv
+py -3.15 -m venv venv
 venv\Scripts\pip install -r requirements.txt
 venv\Scripts\python app\run.py
 ```
@@ -75,9 +73,9 @@ Scheduled runs: `venv\Scripts\pythonw.exe app\automatico.py prepara`, started fr
 
 ## Configuration
 
-- Cities and categories: one per line in `liste/`
-- Daily limits, pauses, the 120-day gap: `app/settings.py`
-- Email subjects and texts (Italian): `TEMPLATES` in `app/scraper/drafts.py`
+- Cities and categories: one per line in `liste/citta.txt` and `liste/sito.txt`
+- Daily limits and pauses: `app/settings.py`
+- Email subjects and texts (Italian): `SUBJECT` and `BODY` in `app/scraper/drafts.py`
 
 ## Tests
 
@@ -86,5 +84,5 @@ venv\Scripts\python app\test_app.py    # unit tests, Gmail faked
 venv\Scripts\python app\e2e_check.py   # real Google Maps search, about 2 minutes
 ```
 
-The unit tests cover email extraction, the search queue, the pitch rules (120-day gap, replies,
+The unit tests cover email extraction, the search queue, the pitch rules (any past mail, replies,
 shared domains), the Gmail history import and reply detection, with a fake Gmail service.
