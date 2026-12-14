@@ -502,7 +502,7 @@ def extract_all_pending_emails():
 # 6. SCRAPER GOOGLE MAPS (Raccoglie solo le schede, veloce e anti-captcha)
 # ==============================================================================
 def chrome_major():
-    """Versione principale del Chrome installato, None se ignota (come in app/scraper/scraper.py). Senza, uc scarica
+    """Versione principale del Chrome installato, None se ignota. Senza, uc scarica
     il driver dell'ultima Stable, che non parte finché l'aggiornamento di Chrome non è arrivato su questo PC."""
     # ponytail: dopo un aggiornamento il registro può restare indietro di un avvio di Chrome; se capita,
     # leggere "Current browser version is N" dall'errore e riprovare
