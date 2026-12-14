@@ -258,7 +258,7 @@ def search_queue():
     return [
         (f"{category} {city}", category, city)
         for city in read_list("citta.txt")
-        for category in read_list("sito.txt")
+        for category in read_list("categorie.txt")
     ]
 
 

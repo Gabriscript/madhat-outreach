@@ -16,7 +16,7 @@ def use_temp_folder(folder):
     m.OUTPUT_PATH = folder + os.sep
     m.DB_PATH = m.OUTPUT_PATH + "outreach.db"
     m.LISTS_PATH = folder
-    for name, lines in (("citta.txt", "Roma"), ("sito.txt", "dentista\nfioraio\nbar")):
+    for name, lines in (("citta.txt", "Roma"), ("categorie.txt", "dentista\nfioraio\nbar")):
         with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
             f.write(lines + "\n")
 

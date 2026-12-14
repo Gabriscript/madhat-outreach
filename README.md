@@ -25,7 +25,7 @@ liste/ (cities x categories)            output/outreach.db (SQLite)
    leads run low)  fast)           parallel)     rules)     reply check)     the PC off)
 ```
 
-- **Search queue.** Every city in `liste/citta.txt` x every category in `liste/sito.txt`, worked through
+- **Search queue.** Every city in `liste/citta.txt` x every category in `liste/categorie.txt`, worked through
   city by city. A search that was cut short (Chrome crashed, page did not load) stays in the queue and is
   retried on another day, up to 3 attempts. A captcha stops the searches for that run.
 - **Collect first, extract later.** Maps searches only save the business cards; a separate step opens
@@ -53,6 +53,9 @@ liste/ (cities x categories)            output/outreach.db (SQLite)
 
 Everything is logged to `output/automatico.log`. If Chrome does not start, the routine still extracts
 and prepares the drafts.
+
+`output/` (gitignored): `outreach.db` is the archive of every business and every email sent,
+`contatti.xlsx` its export, `vecchi_export/` older result files that can be imported with menu option 3.
 
 ## Setup (Windows)
 
@@ -92,7 +95,7 @@ Commands: `madhat_outreach.py prepara | raccogli | estrai | bozze | excel`.
 
 At the top of `madhat_outreach.py`: daily limits and pauses (`DAILY_DRAFTS`, `SEARCHES_PER_DAY`,
 `STOCK_DAYS`, ...) and the email texts (`SUBJECT_SITO`, `BODY_SITO`, `SUBJECT_SENZA_SITO`, `BODY_SENZA_SITO`).
-Cities and categories: one per line in `liste/citta.txt` and `liste/sito.txt`.
+Cities and categories: one per line in `liste/citta.txt` and `liste/categorie.txt`.
 
 ## Tests
 
